@@ -7,6 +7,7 @@ import io
 import json
 from pathlib import Path
 from threading import Thread
+from urllib.parse import urlsplit
 
 from PIL import Image, ImageChops
 from playwright.sync_api import sync_playwright
@@ -30,6 +31,17 @@ class SampleHandler(SimpleHTTPRequestHandler):
 
 def capture(page):
     return Image.open(io.BytesIO(page.locator("canvas").screenshot())).convert("RGB")
+
+
+def sample_request(url, has_auth, origin):
+    # Chrome also reports engine-created blob resources. They stay in memory at the sample's origin.
+    parsed = urlsplit(url.removeprefix("blob:"))
+    expected = urlsplit(origin)
+    return (
+        not has_auth
+        and (parsed.scheme, parsed.netloc) == (expected.scheme, expected.netloc)
+        and parsed.path not in ("/local", "/world/v1")
+    )
 
 
 def main():
@@ -78,8 +90,7 @@ def main():
                 delta = ImageChops.difference(drawing.crop(area), interior.crop(area)).convert("L")
                 assert sum(delta.histogram()[42:]) > delta.width * delta.height * 0.30, "the cottage did not open"
                 assert not errors, errors
-                assert all(url.startswith(origin + "/") and not has_auth for url, has_auth in requests), requests
-                assert all(url.removeprefix(origin) not in ("/local", "/world/v1") for url, _ in requests), requests
+                assert all(sample_request(url, has_auth, origin) for url, has_auth in requests), requests
                 assert any(url == origin + "/index.wasm" for url, _ in requests)
                 browser.close()
         finally:
