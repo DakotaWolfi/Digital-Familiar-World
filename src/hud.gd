@@ -8,6 +8,8 @@ signal quality_changed(value: int)
 signal avatar_changed(profile: Dictionary)
 signal avatar_toggled
 
+const Art = preload("res://src/art.gd")
+
 const INK := Color("#f3e8cd")
 const MUTED := Color("#a5c1af")
 const GOLD := Color("#e8bf83")
@@ -276,7 +278,7 @@ func update_roster(entities: Dictionary, key: String) -> void:
 	for record in residents:
 		roster.add_child(entry(record, "Guest" if record.guest else String(record.kind).capitalize()))
 	for record in buildings:
-		var subtitle := "Building site" if record.progress < 100 else ("Communal" if String(record.kind).begins_with("community") else "Home")
+		var subtitle := "Building site" if record.progress < 100 else ("Communal" if Art.is_communal(String(record.kind)) else "Home")
 		places.add_child(entry(record, subtitle))
 	if residents.is_empty():
 		roster.add_child(label("No familiars here yet.", 14, MUTED))

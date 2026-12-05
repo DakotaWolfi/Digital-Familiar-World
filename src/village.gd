@@ -179,7 +179,7 @@ func walkable(proposed: Vector3) -> bool:
 			continue
 		var building: Node3D = actors[key]
 		var offset := building.transform.inverse() * proposed
-		var width := 1.98 if String(entities[key].kind).begins_with("community") else 1.61
+		var width := 1.98 if Art.is_communal(String(entities[key].kind)) else 1.61
 		if absf(offset.x) < width and absf(offset.z) < 1.57:
 			return false
 	return proposed.distance_squared_to(Vector3(0.55, 0.053, 1.15)) > 0.51
@@ -492,7 +492,7 @@ func enter_room(key: String, snapshot: Dictionary) -> void:
 	village_pivot = camera_target
 	village.hide()
 	interior.show()
-	var public_building := String(entities[key].kind).begins_with("community")
+	var public_building := Art.is_communal(String(entities[key].kind))
 	architecture = Art.point(interior)
 	Art.room(architecture, public_building)
 	interior_lights()

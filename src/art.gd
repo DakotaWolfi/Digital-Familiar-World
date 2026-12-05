@@ -205,6 +205,9 @@ static func gable(parent: Node3D, at: Vector3, width: float, depth: float, rise:
 	roof_end.material_override = mat
 	parent.add_child(roof_end)
 
+static func is_communal(kind: String) -> bool:
+	return kind.begins_with("community ") or kind == "playground"
+
 static func construction_stage(progress: int) -> int:
 	if progress >= 100:
 		return 3
@@ -212,7 +215,7 @@ static func construction_stage(progress: int) -> int:
 
 static func cabin(parent: Node3D, entity: Dictionary) -> Node3D:
 	var house := point(parent)
-	var public_building := String(entity.get("kind", "")).begins_with("community")
+	var public_building := is_communal(String(entity.get("kind", "")))
 	var variant := clampi(int(entity.get("variant", 1)), 1, 3) - 1
 	var roof: String = ["316b62", "aa654d", "516676"][variant]
 	var roof_light: String = ["52897a", "bf7e5d", "6e8390"][variant]
@@ -220,7 +223,7 @@ static func cabin(parent: Node3D, entity: Dictionary) -> Node3D:
 	var timber := "715240"
 	var width := 1.69 if public_building else 1.33
 	var depth := 1.29 if public_building else 1.09
-	var stage := construction_stage(int(entity.get("progress", 100)))
+	var stage := construction_stage(int(entity.get("progress", 0)))
 	if stage < 3:
 		cube(house, Vector3(0, 0.11, 0), Vector3(2.0 * width, 0.22, 2.0 * depth), "ac9c83")
 		for x in [-width, width]:
