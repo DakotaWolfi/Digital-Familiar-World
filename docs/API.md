@@ -1,32 +1,33 @@
-# World frontend API v1
+# Runtime connection and projection
 
-The Go host owns identities, locations, inventory, simulation, and travel custody. The Godot project consumes a limited view and submits explicit interaction requests. The existing peer wire protocol and persistence schema remain unchanged.
+Digital Familiar owns the household, including identities, appearances, personalities, memories, relationships, buildings, items, activities, and travel. World holds a transient presentation of the connected host and has separate synthetic sample data. The local runtime decides whether an explicit interaction succeeds.
 
-Send `POST /world/v1` to the loopback address in the selected runtime’s `control.json`. Use `Content-Type: application/json` and `Authorization: Bearer <Token>`. The route uses the existing local owner checks, including origin validation. The viewer accepts only numeric `127.0.0.1` and `::1` with an explicit port. It does not follow redirects or copy the credential into the project or logs. Connect and reconnect reread the local descriptor. Existing trusted-host tools still manage pairing. This API has no peer or Travel Hub listener.
+## Native connection
 
-## Snapshot and capabilities
+World reads a user-selected `control.json`. The descriptor must contain an HTTP origin with an explicit port on `127.0.0.1` or `[::1]`, plus the 64-hexadecimal-character owner token used by released runtimes. World sends the token in the Authorization header. Redirects and origin aliases are refused. World reads the descriptor again for subsequent requests, keeps it out of persisted viewer state, and drops queued actions if the descriptor changes. A disconnected viewer retries read requests and does not replay interactions. The web build does not instantiate the runtime connection and its deployment policy restricts requests to the sample’s own origin.
 
-```json
-{"version":1,"op":"snapshot"}
-```
+## Preferred World API
 
-The response follows the runtime’s `{ "Data": …, "Error": … }` envelope. Successful snapshot data includes `version`, `capabilities`, `host` (durable host UUID), `name`, `runtime`, `paused`, `reset`, `changes` and `removed`. The first successful snapshot has `reset: true`. Reject unknown versions and use only capabilities present in the response.
+`POST /world/v1` uses the runtime’s `{"Data": ..., "Error": ...}` envelope. World starts with `{"version":1,"op":"snapshot"}`. When available, it sends the last host ID and a map of entity keys to opaque stamps. Snapshots contain `host`, `name`, `runtime`, `capabilities`, `paused`, `reset`, `changes` and `removed`. A successful host change requires a reset. Changes are applied after validation. Unknown record types and optional fields can be skipped.
 
-Changes use `key`, `stamp`, and `value`. `key` is `type:id`, with `type` set to `familiar`, `building`, or `object`. Renderers can retain their node and update its data when the same key changes. `stamp` is an opaque digest. `point` and `target` are optional normalized habitat coordinates from 0 to 1000. A supplied `[0,0]` is a real location. A missing `point` leaves placement to the renderer. `guest`, `inside`, `activity`, `speech`, `spoken_at`, appearance, progress and visible carried items are supplied when applicable. Durable private memory entries, pairing credentials, and unexposed objects are omitted from this view.
+| Advertised capability | Request fields after `version` |
+| --- | --- |
+| `building.inspect` | `op: inspect`, `host`, `id` |
+| `resident.pet` | `op: interact`, `host`, `id`, `verb: pet` |
+| `resident.greet` | `op: interact`, `host`, `id`, `verb: greet` |
+| `resident.play` | `op: interact`, `host`, `id`, `verb: play` |
 
-```json
-{"version":1,"op":"snapshot","host":"<host UUID>","known":{"familiar:<ID>":"<stamp>"}}
-```
+An inspection can return `items`, `used`, `capacity`, `condition`, `occupants` and optional artwork. An item can carry `PixelSize` and exact RGB hex `Pixels`. The pinned prototype API exposes individual items but does not include artwork assembly metadata.
 
-Send all retained keys and stamps from the last successful response. Only records whose stamp changed are returned. Remove `removed` keys and apply changes. Clear all retained entries on `reset` (including a changed host UUID). The viewer polls asynchronously and leaves the last coherent snapshot read-only on a failed connection. Reconnection does not resend a previous mutation.
+## Released local API
 
-## Inspect and interact
+If the World endpoint is absent or reports an unsupported protocol version, World tries authenticated `POST /local`. Authentication errors, redirects and broken responses keep the last view read-only. World never selects capabilities by release number.
 
-| Capability | Request fields after `version` | Result |
-| --- | --- | --- |
-| `building.inspect` | `op: inspect`, `host`, `id` | Current condition, storage use and capacity, item records, occupant positions |
-| `resident.pet` | `op: interact`, `host`, `id`, `verb: pet` | Authoritative interaction result |
-| `resident.greet` | `op: interact`, `host`, `id`, `verb: greet` | Existing attention interaction |
-| `resident.play` | `op: interact`, `host`, `id`, `verb: play` | Authoritative interaction result |
+| Operation | Evidence and mapping |
+| --- | --- |
+| Household | `{"Action":"status"}` must include the host ID and resident roster. Local stable IDs determine rendered identities. Optional guest, position, palette, construction and scene data are projected when present. |
+| Owner interaction | The released owner-interaction schema exposes a resident `Scene`. World maps explicit Pet, Greet and Play to `engage` with `pet`, `attention` and `play`. The runtime’s reply determines the result. Guests are view-only. |
+| Interior | A completed `IsHouse` record enables `{"Action":"world","Value":"house","Other":"<id>"}`. World uses `Items`, `OccupantPositions`, storage and condition. |
+| Gallery | The house response’s `Artwork` records refer to actual canvas and fragment IDs in `Items`. World displays each source RGB image with nearest-neighbor filtering and keeps stored items individually identifiable. |
 
-An inspection returns the item `ID`, `Name`, `Kind`, and `State` fields and, when available, `Owner`, `Interior`, `PixelSize`, and `Pixels`. The room renderer uses installed item locations and lists other stored contents. A pixel item keeps its original RGB samples. The runtime verifies building availability, the host UUID, and resident ownership. Guest interaction, inventory writes, migrations, bulk state imports, and general command forwarding have no World API operation. The viewer reports runtime errors and waits for the next snapshot before treating an interaction as a change to the world.
+World uses the visible `status.Objects` projection and omits hidden, carried, stored, buried and installed items from the village floor. Installed furnishings and exhibits are shown in interiors. For hosts without physical coordinates, stable viewer placement and activity poses provide a readable view. Private memory entries and tools for editing or transferring household state are outside the projection.

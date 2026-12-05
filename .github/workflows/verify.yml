@@ -1,0 +1,138 @@
+name: Verify and package Digital Familiar World
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: world-verification-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 26
+    env:
+      XDG_DATA_HOME: ${{ github.workspace }}/.godot-ci/share
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: .godot-ci
+          key: godot-linux-x64-4.7.2-${{ hashFiles('scripts/setup-godot.sh') }}
+      - name: Install pinned Godot and export templates
+        run: echo "GODOT_BIN=$(bash scripts/setup-godot.sh all)" >> "$GITHUB_ENV"
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
+        with:
+          go-version: '1.27.4'
+          cache: false
+      - name: Test scene and protocol negotiation
+        run: |
+          set -o pipefail
+          mkdir -p build/verification
+          "$GODOT_BIN" --headless --path . --editor --import --quit
+          "$GODOT_BIN" --headless --path . --script res://tests/smoke.gd | tee build/verification/scene.txt
+          python3 tests/protocol.py --godot "$GODOT_BIN" | tee build/verification/protocol.txt
+      - name: Test unmodified historical and current runtimes
+        run: |
+          set -o pipefail
+          runtime="$RUNNER_TEMP/Digital-Familiar"
+          git init -q "$runtime"
+          git -C "$runtime" remote add origin https://github.com/DakotaWolfi/Digital-Familiar.git
+          verify_runtime() {
+            local label=$1 ref=$2 expected=$3 profile=$4 source binary
+            source=$(mktemp -d)
+            binary="$RUNNER_TEMP/familiar-$label"
+            git -C "$runtime" fetch -q --depth 1 origin "$ref"
+            test "$(git -C "$runtime" rev-parse 'FETCH_HEAD^{}')" = "$expected"
+            git -C "$runtime" archive "$expected" | tar -x -C "$source"
+            (cd "$source" && go build -buildvcs=false -o "$binary" ./cmd/familiar)
+            python3 tests/live.py --godot "$GODOT_BIN" --binary "$binary" --profile "$profile" | tee "build/verification/$label.txt"
+          }
+          verify_runtime v0.1.0 refs/tags/v0.1.0 fc7e8ba86f9bd4269fdcf0dfd65d0b26a5994aac roster
+          verify_runtime v0.2.0 refs/tags/v0.2.0 2e94d84789d9f54d0067c496dd14e4923749fda4 living
+          verify_runtime v0.3.0 refs/tags/v0.3.0 2483ccac9f7819ac367a684900e421c8e002c2d7 construction
+          verify_runtime v0.4.3 refs/tags/v0.4.3 fd42048a8f0addbde66a90c701e145cc733d8b2e interior
+          verify_runtime v0.4.14 refs/tags/v0.4.14 f0df3d2a00bcf004106de285e23eb1ea8d64900d artwork
+          verify_runtime world-api d006675e631c5578a09d11f5176de4470cb6d925 d006675e631c5578a09d11f5176de4470cb6d925 modern
+      - name: Export Linux and Windows and launch the Linux package
+        run: |
+          bash scripts/export-native.sh
+          file build/native/DigitalFamiliarWorld.* | tee build/verification/binary-formats.txt
+          build/native/DigitalFamiliarWorld.x86_64 --headless --quit-after 15 --log-file "$PWD/build/verification/linux-launch.txt"
+          ! grep -E 'SCRIPT ERROR|Failed to load' build/verification/linux-launch.txt
+      - name: Export the browser sample and checksums
+        run: |
+          bash scripts/export-web.sh
+          version=$(cat VERSION)
+          (cd build/web && zip -qr "../distribution/DigitalFamiliarWorld-$version-web.zip" .)
+          (cd build/distribution && sha256sum ./*.tar.gz ./*.zip > SHA256SUMS)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: world-v0.1.0-exports
+          path: build/distribution
+          if-no-files-found: error
+          retention-days: 30
+      - uses: actions/upload-artifact@v4
+        with:
+          name: world-v0.1.0-verification
+          path: build/verification
+          if-no-files-found: error
+          retention-days: 30
+
+  browser:
+    needs: verify
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: world-v0.1.0-exports
+          path: build/distribution
+      - name: Verify the packaged browser sample with the Vercel headers
+        run: |
+          version=$(cat VERSION)
+          unzip -q "build/distribution/DigitalFamiliarWorld-$version-web.zip" -d build/web
+          python3 -m pip install playwright==1.62.0 Pillow==13.0.0
+          python3 -m playwright install chromium --only-shell
+          python3 tests/web.py --output build/screenshots
+      - uses: actions/upload-artifact@v4
+        with:
+          name: world-v0.1.0-browser-screenshots
+          path: build/screenshots
+          if-no-files-found: error
+          retention-days: 30
+
+  windows-launch:
+    needs: verify
+    runs-on: windows-2022
+    timeout-minutes: 8
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: world-v0.1.0-exports
+      - name: Launch the packaged Windows x64 viewer
+        shell: pwsh
+        run: |
+          Expand-Archive DigitalFamiliarWorld-0.1.0-windows-x64.zip -DestinationPath viewer
+          $log = Join-Path (Get-Location) windows-launch.txt
+          $process = Start-Process -FilePath (Resolve-Path viewer/DigitalFamiliarWorld.exe) -ArgumentList '--headless','--quit-after','15','--log-file',('"' + $log + '"') -Wait -PassThru
+          if ($process.ExitCode -ne 0) { throw "Windows viewer exited with $($process.ExitCode)" }
+          Get-Content $log
+          if (Select-String -Path $log -Pattern 'SCRIPT ERROR|Failed to load') { throw 'Windows viewer failed to load the sample' }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: world-v0.1.0-windows-launch
+          path: windows-launch.txt
+          if-no-files-found: error
+          retention-days: 30

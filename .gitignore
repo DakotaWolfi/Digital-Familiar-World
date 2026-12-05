@@ -2,3 +2,6 @@
 build/
 *.tmp
 docs/*.webp.import
+
+.godot-ci/
+__pycache__/

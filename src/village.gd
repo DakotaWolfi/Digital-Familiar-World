@@ -179,7 +179,7 @@ func walkable(proposed: Vector3) -> bool:
 			continue
 		var building: Node3D = actors[key]
 		var offset := building.transform.inverse() * proposed
-		var width := 1.98 if String(entities[key].kind).begins_with("community") else 1.61
+		var width := 1.98 if Art.is_communal(String(entities[key].kind)) else 1.61
 		if absf(offset.x) < width and absf(offset.z) < 1.57:
 			return false
 	return proposed.distance_squared_to(Vector3(0.55, 0.053, 1.15)) > 0.51
@@ -235,6 +235,9 @@ func point_for(entity: Dictionary) -> Vector3:
 	var coordinate = entity.get("point", [])
 	if coordinate is Array and coordinate.size() == 2:
 		return map_point(coordinate)
+	var target = entity.get("target", [])
+	if target is Array and target.size() == 2:
+		return map_point(target)
 	var seed := posmod(String(entity.id).hash(), 29)
 	return Vector3(-1.6 + (seed % 7) * 0.54, 0.048, 2.1 + (seed / 7) * 0.62)
 
@@ -292,7 +295,8 @@ func add_record(key: String, data: Dictionary) -> void:
 	var node = actors.get(key)
 	var visual_changed: bool = prior.get("kind") != data.get("kind") or prior.get("palette") != data.get("palette") or prior.get("collar") != data.get("collar")
 	visual_changed = visual_changed or prior.get("variant") != data.get("variant")
-	visual_changed = visual_changed or ((prior.get("progress", 0) >= 100) != (data.get("progress", 0) >= 100))
+	if data.type == "building":
+		visual_changed = visual_changed or Art.construction_stage(int(prior.get("progress", 0))) != Art.construction_stage(int(data.get("progress", 0)))
 	var at := point_for(data)
 	if not is_instance_valid(node) or visual_changed:
 		var prior_position: Vector3 = node.position if is_instance_valid(node) else at
@@ -316,8 +320,10 @@ func add_record(key: String, data: Dictionary) -> void:
 		if data.get("type") == "building":
 			nameplates[key] = nameplate(node, String(data.name), 3.19 if int(data.get("progress", 0)) >= 100 else 1.5)
 	if data.get("type") == "familiar":
-		node.goal = at
-		if paused:
+		var has_location: bool = not data.get("point", []).is_empty() or not data.get("target", []).is_empty()
+		if has_location or prior.is_empty():
+			node.goal = at
+		if paused and has_location:
 			node.position = at
 		node.apply_entity(data)
 		node.frozen = not sample and (not live or paused)
@@ -379,6 +385,8 @@ func load_sample() -> void:
 	hud.status("demo", "Illustrated sample household", false)
 
 func connect_live(path: String) -> void:
+	if OS.has_feature("web"):
+		return
 	clear_records()
 	sample = false
 	live = false
@@ -388,7 +396,7 @@ func connect_live(path: String) -> void:
 
 func connection_status(kind: String, message: String) -> void:
 	live = kind == "live"
-	hud.status(kind, message, not entities.is_empty() and not sample)
+	hud.status(kind, message, not link.host.is_empty() and not sample)
 	if not live and not sample:
 		for node in actors.values() + room_actors.values():
 			if node is Companion:
@@ -484,7 +492,7 @@ func enter_room(key: String, snapshot: Dictionary) -> void:
 	village_pivot = camera_target
 	village.hide()
 	interior.show()
-	var public_building := String(entities[key].kind).begins_with("community")
+	var public_building := Art.is_communal(String(entities[key].kind))
 	architecture = Art.point(interior)
 	Art.room(architecture, public_building)
 	interior_lights()
@@ -527,11 +535,21 @@ func render_room_furniture() -> void:
 		room_furniture.hide()
 		room_furniture.queue_free()
 	room_furniture = Art.point(interior)
+	var items := {}
 	for item in room.get("items", []):
+		if not item is Dictionary:
+			continue
+		items[item.get("ID", "")] = item
 		if item.get("State") != "installed" or not item.get("Interior") is Dictionary:
 			continue
 		var object := Art.furniture(room_furniture, item)
 		object.position = room_point(item.Interior, sample)
+	var index := 0
+	for artwork in room.get("artwork", []):
+		if artwork is Dictionary and index < 12:
+			var at := Vector3(-3.92 + float(index % 6) * 1.55, 1.53 + 1.03 * (index / 6), -3.49)
+			if Art.exhibit(room_furniture, artwork, items, at):
+				index += 1
 
 func update_room_companions() -> void:
 	if room_key.is_empty() or not is_instance_valid(room_companions):
