@@ -1,43 +1,27 @@
-# v0.5.0 playable milestone verification and recovery
+# Verification and recovery
 
-The branch started from published v0.4.11 `f5dcf8b29d7c2646d296f20b71657833ffc23555`. It adds the authenticated `/world/v1` projection, the separate Godot project, and this verification material. Existing application metadata, signing, packaging, Android overlay, and storage schema are untouched. The v0.4.12 simulation work in [issue #15](https://github.com/DakotaWolfi/Digital-Familiar/issues/15) and CI work in [PR #19](https://github.com/DakotaWolfi/Digital-Familiar/pull/19) continue independently.
+The standalone repository begins at the Thistlebrook import `b3ca456`. Development is on `feature/independent-world-v010`. Review the [compatibility matrix](COMPATIBILITY.md) and [release notes](RELEASE-NOTES.md) before approving a release.
 
 ## Reproduce from a fresh checkout
 
 ```sh
-git fetch origin
-git switch --track origin/feature/window-into-the-world-v050
-go vet ./...
-go test -race -count=1 ./...
-go test -race -count=15 -run '^TestWorldFrontend' ./internal/familiar
-godot --headless --editor --path world --import
-godot --headless --path world --script res://tests/smoke.gd
-go build -tags familiar_demo -o /tmp/familiar-world-demo ./cmd/familiar
-python3 world/tests/live.py --binary /tmp/familiar-world-demo
-python3 scripts/demo.py --binary /tmp/familiar-world-demo --faults
+godot=$(bash scripts/setup-godot.sh all)
+"$godot" --headless --path . --editor --import --quit
+"$godot" --headless --path . --script res://tests/smoke.gd
+python3 tests/protocol.py --godot "$godot"
+python3 tests/live.py --godot "$godot" --binary /path/to/unchanged-familiar --profile artwork
+GODOT_BIN="$godot" bash scripts/export-native.sh
+GODOT_BIN="$godot" bash scripts/export-web.sh
+python3 -m pip install playwright Pillow
+python3 tests/web.py --chromium /path/to/chromium --output build/verification/screenshots
 ```
 
-If the branch already exists locally, switch to it and fast-forward from the remote. The live test creates its own temporary state and runs the actual Godot client against the Go server. It checks initial snapshots, accepted petting, installed versus stored furnishings, identity handling, offline mutation rejection, and reconnection after host restart. It compares all prior memories and the exact inventory on disk through the runtime API, and checks that exactly one new private interaction memory persisted.
+Use the `artwork` fixture with v0.4.14. The workflow supplies exact source commits and suitable profiles for earlier tags. `tests/live.py` creates a disposable runtime in a temporary directory. It seeds furnishings while that fixture is stopped and never opens a real household’s save. For graphical native sample captures, use `godot --path . -- --capture=/absolute/path/to/output`.
 
-## Results
+## CI artifacts
 
-| Check | Result |
-| --- | --- |
-| `go vet ./...` and `go test -race -count=1 ./...` | Passed on Linux x86-64, including frontend and updater regressions |
-| World API contract under the Go race detector, 15 runs | Passed, including credential, origin, version, private field, and incremental update checks |
-| Godot standalone smoke and live Go restart | Passed with Godot 4.7.2 on Linux x86-64 |
-| Four-host migration and fault demo | Passed with simulated Collar, Windows, PT35, and Android roles on Linux. Exercised offline destination, lost PREPARE acknowledgement, interrupted commit, recovery, Return Home, and offline behavior. |
-| Graphical smoke and screenshots | Passed with the X11 viewer under Xvfb and Mesa llvmpipe. Verified original 8×8 texture pixels and captured the sample at 1440 × 900. The virtual graphics driver reported that it could not change VSync. |
-| Separate Godot resource pack | Built with the Linux x86-64 export preset and launched from the generated `.pck` |
+The public GitHub workflow uses standard Ubuntu x64 and Windows x64 runners. It cancels superseded PR runs and caches the pinned Godot editor and selected official templates. Download the exports and `SHA256SUMS` from **world-v0.1.0-exports**. **world-v0.1.0-verification** contains fixture logs and screenshots of the browser village, avatar and furnished cottage. **world-v0.1.0-windows-launch** captures the native launch once that job finishes. These workflow artifacts expire after 30 days.
 
-Windows native runtime and viewer, ARM64, Android and physical GPU behavior require device verification. Native standalone export requires the matching Godot export templates. There is no published milestone package. Rendered footage and screenshots from your household are private unless you choose to share them.
+## Vercel sample configuration
 
-To regenerate the synthetic screenshots, run this with a graphical Godot session:
-
-```sh
-godot --path world -- --capture=/absolute/path/to/synthetic-captures
-```
-
-## Resume development
-
-Run the standalone sample first, then connect a disposable host using the [play guide](../README.md). Keep rendering, projection, gestures, and art changes on this branch. Reconcile future runtime changes with v0.4.12 before integration. Before a future merge, verify a mixed populated household and native Linux and Windows exports against the exact integrated head. Preserve existing signing and verification gates. The development branch remains available for review without a merge or release.
+Use the repository root with its `vercel.json`. It builds the single-threaded Web preset into `build/web`, serves WASM with the correct MIME type and constrains network requests to the deployed origin. The local Chromium verification serves the same policy with Python’s static server. A Vercel deployment itself requires separate approval. The source and packages contain synthetic scenes and no household credentials.

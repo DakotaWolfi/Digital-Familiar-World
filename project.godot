@@ -2,7 +2,9 @@
 config_version=5
 
 [application]
-config/name="Digital Familiar · A Window Into Their World"
+config/name="Digital Familiar World"
+config/description="A Window Into Their World"
+config/version="0.1.0"
 run/main_scene="res://scenes/village.tscn"
 config/features=PackedStringArray("4.4", "GL Compatibility")
 config/icon="res://scenes/icon.svg"

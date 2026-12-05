@@ -79,6 +79,7 @@ func _ready() -> void:
 	connection.clip_text = true
 	status.add_child(connection)
 	var connect_button := button("Connect runtime")
+	connect_button.visible = not OS.has_feature("web")
 	connect_button.pressed.connect(func(): file_dialog.popup_centered_ratio(0.65))
 	row.add_child(connect_button)
 	var demo_button := button("Sample")
@@ -247,7 +248,7 @@ func status(kind: String, message: String, has_snapshot: bool) -> void:
 	state_dot.add_theme_color_override("font_color", Color("#b2cc91") if kind == "live" else GOLD)
 	connection.text = message
 	connection.tooltip_text = message
-	scene_note.text = "Sample characters and objects." if kind == "demo" else ("Last received view · read only" if kind != "live" and has_snapshot else "Authoritative local runtime" if kind == "live" else "Start your local runtime to open a live household.")
+	scene_note.text = ("Standalone browser sample" if OS.has_feature("web") else "Sample characters and objects.") if kind == "demo" else ("Last received view · read only" if kind != "live" and has_snapshot else "Authoritative local runtime" if kind == "live" else "Start your local runtime to open a live household.")
 
 func update_roster(entities: Dictionary, key: String) -> void:
 	selected_key = key
@@ -303,14 +304,19 @@ func show_entity(entity: Dictionary, line: String, live: bool, caps: Array, samp
 	pet_button.visible = can_touch and (sample or "resident.pet" in caps)
 	greet_button.visible = can_touch and (sample or "resident.greet" in caps)
 	play_button.visible = can_touch and (sample or "resident.play" in caps)
-	room_button.visible = kind == "building" and (not room.is_empty() or (int(entity.get("progress", 0)) >= 100 and (sample or live and "building.inspect" in caps)))
+	room_button.visible = kind == "building" and (not room.is_empty() or (int(entity.get("progress", 0)) >= 100 and entity.get("inspect", true) and (sample or live and "building.inspect" in caps)))
 	room_button.text = "Back to village" if not room.is_empty() else "Visit interior"
 	inspector.offset_top = -416 if not room.is_empty() else -294
 	var items = room.get("items", [])
 	clear(item_list)
 	if not room.is_empty():
 		item_list.add_child(label("STORAGE  %s / %s    ·    CONDITION  %s%%" % [room.get("used", 0), room.get("capacity", 0), room.get("condition", 0)], 12, GOLD))
+		for artwork in room.get("artwork", []):
+			if artwork is Dictionary:
+				item_list.add_child(label(String(artwork.get("Name", "Artwork")), 14, GOLD))
 		for item in items:
+			if not item is Dictionary:
+				continue
 			var heading := label(String(item.get("Name", item.get("Kind", "Object"))) + "   ·   " + String(item.get("State", "")).capitalize(), 14)
 			heading.clip_text = true
 			heading.tooltip_text = heading.text + (" · " + String(item.get("Owner")) if item.has("Owner") else "")

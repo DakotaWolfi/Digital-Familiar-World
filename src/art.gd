@@ -205,6 +205,11 @@ static func gable(parent: Node3D, at: Vector3, width: float, depth: float, rise:
 	roof_end.material_override = mat
 	parent.add_child(roof_end)
 
+static func construction_stage(progress: int) -> int:
+	if progress >= 100:
+		return 3
+	return clampi(progress / 34, 0, 2)
+
 static func cabin(parent: Node3D, entity: Dictionary) -> Node3D:
 	var house := point(parent)
 	var public_building := String(entity.get("kind", "")).begins_with("community")
@@ -215,11 +220,23 @@ static func cabin(parent: Node3D, entity: Dictionary) -> Node3D:
 	var timber := "715240"
 	var width := 1.69 if public_building else 1.33
 	var depth := 1.29 if public_building else 1.09
-	if entity.get("progress", 100) < 100:
+	var stage := construction_stage(int(entity.get("progress", 100)))
+	if stage < 3:
 		cube(house, Vector3(0, 0.11, 0), Vector3(2.0 * width, 0.22, 2.0 * depth), "ac9c83")
 		for x in [-width, width]:
 			for z in [-depth, depth]:
-				cube(house, Vector3(x, 0.69, z), Vector3(0.14, 1.1, 0.14), timber)
+				var height := 1.62 if stage else 0.46
+				cube(house, Vector3(x, 0.18 + height * 0.5, z), Vector3(0.14, height, 0.14), timber)
+		if stage >= 1:
+			for z in [-depth, depth]:
+				beam(house, Vector3(-width, 1.80, z), Vector3(width, 1.80, z), 0.13, timber)
+			beam(house, Vector3(-width, 0.30, -depth), Vector3(-width, 1.70, depth), 0.10, timber)
+		if stage >= 2:
+			cube(house, Vector3(0, 0.93, -depth), Vector3(2.0 * width, 1.46, 0.17), wall)
+			for z in [-depth, 0, depth]:
+				var ridge := Vector3(0, 2.37, z)
+				beam(house, Vector3(-width, 1.82, z), ridge, 0.12, timber)
+				beam(house, Vector3(width, 1.82, z), ridge, 0.12, timber)
 		return house
 	cube(house, Vector3(0, 0.10, 0), Vector3(2.12 * width, 0.20, 2.11 * depth), "a39781")
 	cube(house, Vector3(0, 0.92, 0), Vector3(2.0 * width, 1.59, 2.0 * depth), wall)
@@ -358,7 +375,7 @@ static func possession(parent: Node3D, item: Dictionary, size: float = 1.0) -> N
 		"crystal":
 			for i in range(3):
 				shape(object, "crystal", Vector3(-0.11 + 0.105 * i, 0.13 + i * 0.02, 0), Vector3(0.10, 0.24 + i * 0.05, 0.12), ["8b7ab4", "b5a0ca", "7c78ad"][i], Vector3(0, 0.2 * i, 0.25 * (i - 1)))
-		"pixel":
+		"pixel", "painting":
 			pixel_tile(object, item)
 		"component", "board", "sensor", "switch":
 			cube(object, Vector3(0, 0.064, 0), Vector3(0.31, 0.07, 0.22), "4d7862")
@@ -373,17 +390,19 @@ static func possession(parent: Node3D, item: Dictionary, size: float = 1.0) -> N
 			shape(object, "rock", Vector3(0, 0.102, 0), Vector3(0.27, 0.18, 0.22), "9a9b88", Vector3(0, 0.4, 0.1))
 	return object
 
-static func pixel_tile(parent: Node3D, item: Dictionary) -> void:
-	var count := int(item.get("PixelSize", 0))
-	var raw := String(item.get("Pixels", ""))
+static func rgb_image(item: Dictionary) -> Image:
+	var dimension = item.get("PixelSize", 0)
+	var raw = item.get("Pixels", "")
+	if not (dimension is int or dimension is float) or not raw is String:
+		return null
+	var count := int(dimension)
 	if count < 4 or count > 32 or raw.length() != count * count * 6 or not raw.is_valid_hex_number(false):
-		cube(parent, Vector3(0, 0.04, 0), Vector3(0.30, 0.06, 0.30), "a89487")
-		return
-	var picture := Image.create_empty(count, count, false, Image.FORMAT_RGB8)
-	for i in range(count * count):
-		picture.set_pixel(i % count, i / count, Color.html(raw.substr(i * 6, 6)))
+		return null
+	return Image.create_from_data(count, count, false, Image.FORMAT_RGB8, raw.hex_decode())
+
+static func image_surface(parent: Node3D, picture: Image, size: Vector2) -> MeshInstance3D:
 	var tile := QuadMesh.new()
-	tile.size = Vector2.ONE * 0.43
+	tile.size = size
 	var mat := StandardMaterial3D.new()
 	mat.albedo_texture = ImageTexture.create_from_image(picture)
 	mat.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
@@ -391,6 +410,40 @@ static func pixel_tile(parent: Node3D, item: Dictionary) -> void:
 	var mesh := MeshInstance3D.new()
 	mesh.mesh = tile
 	mesh.material_override = mat
+	parent.add_child(mesh)
+	return mesh
+
+static func pixel_tile(parent: Node3D, item: Dictionary) -> void:
+	var picture := rgb_image(item)
+	if picture == null:
+		cube(parent, Vector3(0, 0.04, 0), Vector3(0.30, 0.06, 0.30), "a89487")
+		return
+	var mesh := image_surface(parent, picture, Vector2.ONE * 0.43)
 	mesh.rotation.x = -PI / 2.0
 	mesh.position.y = 0.064
-	parent.add_child(mesh)
+
+static func exhibit(parent: Node3D, record: Dictionary, items: Dictionary, at: Vector3) -> bool:
+	var painting = record.get("Painting", "")
+	var fragments = record.get("Fragments", [])
+	var ids: Array = [painting] if painting is String and not painting.is_empty() else (fragments if fragments is Array else [])
+	if ids.is_empty() or ids.size() > 16:
+		return false
+	var pictures: Array[Image] = []
+	for id in ids:
+		var picture := rgb_image(items.get(id, {}))
+		if picture == null:
+			return false
+		pictures.append(picture)
+	var layout = record.get("Columns", 0)
+	var columns := int(layout) if layout is int or layout is float else 0
+	if columns < 1 or columns > 4:
+		columns = mini(2, pictures.size())
+	var rows := ceili(float(pictures.size()) / columns)
+	var side := 0.92 / maxi(rows, columns)
+	var art := point(parent, at)
+	var area := Vector2(columns, rows) * side
+	cube(art, Vector3.ZERO, Vector3(area.x + 0.10, area.y + 0.10, 0.08), "725845")
+	for i in pictures.size():
+		var tile := image_surface(art, pictures[i], Vector2.ONE * side)
+		tile.position = Vector3((i % columns + 0.5) * side - area.x / 2.0, area.y / 2.0 - (i / columns + 0.5) * side, 0.045)
+	return true

@@ -68,54 +68,86 @@ func run() -> void:
 	check(not village.sun.shadow_enabled, "low power setting disables dynamic shadows")
 	var pixel_surface := Node3D.new()
 	Art.pixel_tile(pixel_surface, {"PixelSize": 8, "Pixels": "004080".repeat(63) + "ff00ff"})
-	if DisplayServer.get_name() == "headless":
-		check(pixel_surface.get_child(0).mesh is QuadMesh, "8×8 fragments use a texture quad")
-	else:
-		var texture: Texture2D = pixel_surface.get_child(0).material_override.albedo_texture
-		var image := texture.get_image() if texture else null
-		check(image != null and image.get_size() == Vector2i(8, 8) and image.get_pixel(7, 7).is_equal_approx(Color("ff00ff")), "8×8 fragments preserve original pixels")
+	var rgb := "004080".repeat(63) + "ff00ff"
+	var image := Art.rgb_image({"PixelSize": 8, "Pixels": rgb})
+	check(image != null and image.get_size() == Vector2i(8, 8) and image.get_data().hex_encode() == rgb,
+		"8×8 fragments preserve every source byte")
+	check(pixel_surface.get_child(0).mesh is QuadMesh, "8×8 fragments use a texture quad")
 	pixel_surface.free()
 	var endpoint := ""
 	var markers := ""
+	var profile := ""
 	for arg in OS.get_cmdline_user_args():
 		if arg.begins_with("--endpoint="):
 			endpoint = arg.trim_prefix("--endpoint=")
 		if arg.begins_with("--markers="):
 			markers = arg.trim_prefix("--markers=")
+		if arg.begins_with("--profile="):
+			profile = arg.trim_prefix("--profile=")
 	if not endpoint.is_empty():
-		await live_round_trip(endpoint, markers)
+		await live_round_trip(endpoint, markers, profile)
 	if failures == 0:
 		print("Godot world smoke passed.")
 	quit(1 if failures else 0)
 
-func live_round_trip(endpoint: String, markers: String) -> void:
+func live_round_trip(endpoint: String, markers: String, profile: String) -> void:
 	village.connect_live(endpoint)
 	if not await reached(func(): return village.live and not village.entities.is_empty()):
-		check(false, "viewer connected to real Go runtime")
+		check(false, "viewer connected to " + profile + " runtime")
 		return
 	var pet := ""
-	var building := ""
+	var home := ""
+	var gallery := ""
 	for key in village.entities:
 		var record: Dictionary = village.entities[key]
 		if record.name == "Maple":
 			pet = key
 		if record.type == "building":
-			building = key
-	check(not pet.is_empty() and not building.is_empty(), "authoritative IDs are projected into the scene")
-	if pet.is_empty() or building.is_empty():
+			if record.kind == "community gallery":
+				gallery = key
+			elif record.kind == "den":
+				home = key
+	check(village.link.protocol == ("world" if profile == "modern" else "local"), "preferred supported API")
+	check(not pet.is_empty() and not village.entities.has("familiar:fern"), "authoritative IDs replace sample")
+	if pet.is_empty():
 		return
-	check(village.entities.size() == 2, "sample entities are removed when live data arrives")
 	var pet_node: Node3D = village.actors[pet]
+	var supports_furnishings := profile in ["interior", "artwork", "modern"]
 	village.select(pet)
-	village.action("pet")
-	check(await reached(func(): return village.entities[pet].activity == "being petted"), "viewer dispatched the authoritative pet interaction")
-	check(village.actors[pet] == pet_node, "incremental activity update reuses the same node")
-	village.select(building)
-	village.action("room")
-	check(await reached(func(): return village.room_key == building), "viewer fetched live stored and installed records")
-	if village.room_key == building:
-		check(village.room.items.size() == 2 and village.room_furniture.get_child_count() == 1, "only installed live possessions become furnishings")
-		village.exit_room()
+	if profile == "roster":
+		check(village.entities.size() == 1 and not village.hud.pet_button.visible, "early runtime shows residents without unsupported verbs")
+		check(not village.link.submit("interact", village.entities[pet].id, "pet"), "worker rejects unsupported verbs")
+	else:
+		check(village.hud.pet_button.visible, "living runtime exposes owner petting")
+		village.action("pet")
+		check(await reached(func(): return village.entities[pet].activity == "being petted"), "authoritative pet activity")
+		check(village.actors[pet] == pet_node, "activity update reuses the same node")
+	if profile == "construction":
+		check(not home.is_empty() and village.entities[home].progress < 100 and not village.link.supports("building.inspect"),
+			"older constructions are visible without interiors")
+	if supports_furnishings:
+		check(not home.is_empty(), "completed house is present")
+		if not home.is_empty():
+			village.select(home)
+			village.action("room")
+			check(await reached(func(): return village.room_key == home), "viewer fetched live stored and installed records")
+			if village.room_key == home:
+				check(village.room.items.size() == 2 and village.room_furniture.get_child_count() == 1,
+					"only installed live possessions become furnishings")
+				village.exit_room()
+	if profile == "artwork":
+		check(not gallery.is_empty(), "communal gallery is present")
+		if not gallery.is_empty():
+			village.select(gallery)
+			village.action("room")
+			check(await reached(func(): return village.room_key == gallery), "viewer inspected the gallery")
+			if village.room_key == gallery:
+				check(village.room.artwork.size() == 2 and village.room_furniture.get_child_count() == 2,
+					"separate painting and mosaic have physical displays")
+				for item in village.room.items:
+					var pixels := Art.rgb_image(item)
+					check(pixels != null and pixels.get_data().hex_encode() == item.Pixels, "live RGB byte round-trip")
+				village.exit_room()
 	if not markers.is_empty():
 		mark(markers.path_join("running"))
 		check(await reached(func(): return village.link.state == "offline", 14.0), "viewer detects server loss")
@@ -123,5 +155,5 @@ func live_round_trip(endpoint: String, markers: String) -> void:
 			"retained live snapshot refuses offline mutations")
 		mark(markers.path_join("offline"))
 		check(await reached(func(): return village.live, 18.0), "viewer reconnects after restart")
-		check(village.actors.get(pet) == pet_node and village.entities.size() == 2, "reconnect retains identity without creating a duplicate")
+		check(village.actors.get(pet) == pet_node, "reconnect retains identity without creating a duplicate")
 		mark(markers.path_join("reconnected"))

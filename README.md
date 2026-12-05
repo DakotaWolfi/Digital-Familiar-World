@@ -1,69 +1,52 @@
 # Digital Familiar World
 
-The first playable v0.5.0 milestone is **Thistlebrook**, a small 3D village built in Godot. Explore the footpaths, meet Fern, Moss, and Tansy, or look inside a furnished cottage. You can run the illustrated sample on its own or connect to a local Digital Familiar runtime to see your existing household.
+**A Window Into Their World** is an independent 3D viewer for Digital Familiar. Version **0.1.0** includes Thistlebrook, a playable sample village with Fern, Moss, and Tansy, or you can open a household already running on your own computer.
 
-[Village overview](docs/thistlebrook.webp) · [Furnished cottage](docs/cottage-interior.webp) · [Tansy the fox](docs/meet-tansy.webp)
+[Village overview](docs/thistlebrook.webp) · [Furnished cottage](docs/cottage-interior.webp) · [Tansy the fox](docs/meet-tansy.webp) · [Compatibility](docs/COMPATIBILITY.md)
 
-## Start playing
+## Play the sample
 
-Use the standard Godot 4 editor or executable. This milestone was tested with **Godot 4.7.2** using the Compatibility renderer. Import `world/project.godot` and press **F6** with the village scene open, or **F5** to run the project. From the repository root, the command-line equivalent is:
+Open the standalone app, or import `project.godot` in Godot 4.7.2 and press **F5**. The project is at the repository root.
 
 ```sh
-godot --headless --editor --path world --import
-godot --path world
+godot --headless --editor --path . --import --quit
+godot --path .
 ```
 
 | Control | Action |
 | --- | --- |
-| Drag right mouse button | Orbit and tilt |
-| Drag middle mouse button | Pan |
+| Right drag | Orbit and tilt |
+| Middle drag | Pan |
 | Scroll | Zoom |
-| Left click or choose a name in the sidebar | Select a familiar, building, or visible object |
+| Click a familiar, building, or sidebar entry | Select it |
 | `F` | Focus the selection |
 | `V` | Switch between spectator and avatar |
-| `WASD` or arrow keys | Walk with the avatar, or pan in spectator mode |
+| `WASD` or arrow keys | Walk with the avatar or pan in spectator mode |
 | `Q` and `E` | Rotate the camera |
 | `Esc` | Close the avatar editor or leave the interior |
 
-Select **Visit interior** on a completed building to see its room and storage. Use **Back to village** to return. Select a familiar to **Pet**, **Greet**, or **Play**. **Avatar studio** lets you set a name, species, colours, markings and accessory. The optional avatar and its appearance belong to the current viewer session. Use **Balanced** or **Low power** to reduce rendering work.
+Use **Visit interior** on a completed building to see its room. **Avatar studio** lets you set the viewer avatar’s name, species, colors, markings, and collar. The avatar belongs to the viewer session. **Balanced** and **Low power** reduce rendering work.
 
-## Connect to a local household
+## Open your household in the native viewer
 
-Run the Go runtime built from this feature branch. Select **Connect runtime** in the viewer and choose the running host’s `control.json`. The usual state directories are `$XDG_CONFIG_HOME/DigitalFamiliar` or `~/.config/DigitalFamiliar` on Linux and `%LOCALAPPDATA%\DigitalFamiliar` on Windows. If you use `--dir`, select the file in that directory. The file contains a local owner credential. Keep it private and use it only on the host that generated it.
+1. Start your existing [Digital Familiar runtime](https://github.com/DakotaWolfi/Digital-Familiar).
+2. In World, choose **Connect runtime** and select that host’s private `control.json`. Look in `$XDG_CONFIG_HOME/DigitalFamiliar` or `~/.config/DigitalFamiliar` on Linux, `%LOCALAPPDATA%\DigitalFamiliar` on Windows, or the directory passed to the runtime with `--dir`.
+3. The viewer shows the connected host and its available features. If the connection drops, the last coherent view stays visible and read-only while the viewer reconnects.
 
-You can try the connection on a fresh directory first. From the repository root, use three terminals, or start the runtime in the background yourself:
+You can also launch a native package with `-- --endpoint=/absolute/path/to/control.json`. Keep that file private. The viewer connects only to a numeric loopback address. It uses the runtime’s capabilities rather than requiring matching version numbers. Housing, portraits, interactions, and artwork depend on the host’s API. Use the existing Digital Familiar application to manage travel, assignments, memories, and possessions.
 
-```sh
-# Terminal 1
-familiar_test_dir="$(mktemp -d)"
-printf 'Runtime directory: %s\n' "$familiar_test_dir"
-go run ./cmd/familiar --dir "$familiar_test_dir" serve
+The browser export runs the sample world. It can be hosted on a static HTTPS site such as Vercel. Use the native viewer for a live household.
 
-# Terminal 2, using the printed directory
-# Create a disposable resident. Add or furnish buildings from the existing dashboard.
-go run ./cmd/familiar --dir /path/to/printed-directory create --name Maple --value fox
-
-# Terminal 3, using the same directory
-godot --path world -- --endpoint=/path/to/printed-directory/control.json
-```
-
-On Windows, use `familiar-cli.exe --dir <path> serve` and `familiar-cli.exe --dir <path> create --name Maple --value fox`. Choose the connection file in the viewer, or pass `--endpoint=…` after Godot’s `--` separator. A stock v0.4.11 runtime gives an explicit version message. Use the branch build for live mode.
-
-The viewer replaces the sample when a live snapshot arrives. It shows the last observed household read-only if the runtime stops and resumes when the same host becomes reachable. Spectator mode is active at launch. Host controls, migrations, home assignments, building changes and travel still use the existing runtime interfaces.
-
-## Build the standalone viewer
-
-The Godot project has Linux x86-64 and Windows x64 export presets. Install the matching Godot export templates, make `world/build/`, and run the corresponding command from the repo root:
+## Build and verify
 
 ```sh
-godot --headless --path world --export-release "Linux x86_64" build/DigitalFamiliarWorld.x86_64
-godot --headless --path world --export-release "Windows x64" build/DigitalFamiliarWorld.exe
+bash scripts/export-native.sh
+bash scripts/export-web.sh
+python3 -m http.server --bind 127.0.0.1 --directory build/web 8000
 ```
 
-The viewer runs the sample without the Go process. Live mode still needs a compatible runtime on the same host. See the [API contract](docs/API.md) and [verification and recovery notes](docs/RECOVERY.md) for what was exercised.
+Open `http://127.0.0.1:8000` for the Web export. The native script packages Windows x64, Linux x64 and an experimental Linux ARM64 build in `build/distribution`. The scripts download Godot 4.7.2 and the matching templates with pinned asset checksums. If you already have that version, set `GODOT_BIN` to its executable. The [verification guide](docs/RECOVERY.md) covers the test fixtures, CI artifacts and Vercel settings.
 
-## Artwork and coverage
+## Credits
 
-The landscape, buildings, furniture, models, icon, shaders and sample characters are original project artwork under the [MIT license](../LICENSE). The Godot engine and bundled engine resources are supplied separately by Godot. If distributing a native export, include the project license and the notices for the Godot build used for the export. The screenshots use the synthetic sample only.
-
-Wolf, cat and fox have the most developed models and poses. Other runtime species use shared modular silhouettes with species features. This milestone uses one village layout and one furnished room with building-specific accents. The interface is currently English. Live projection shows guests as observers can see them and allows the listed interactions with owned local residents. Building editing, travel controls, native Windows export validation, ARM64 and Android remain outside this milestone’s verified coverage.
+Thistlebrook’s models, village, furnished room, companions, icon, shaders, and animations come from the original Digital Familiar prototype by DakotaWolfi and the Digital Familiar contributors. See the [MIT license](LICENSE) and [original prototype history](https://github.com/DakotaWolfi/Digital-Familiar/tree/feature/window-into-the-world-v050). Packaged builds include Godot’s license and third-party notices. The linked images show the original synthetic sample. The verification artifacts contain captures from this version.
