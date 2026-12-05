@@ -20,7 +20,7 @@ Use the `artwork` fixture with v0.4.14. The workflow supplies exact source commi
 
 ## CI artifacts
 
-The public GitHub workflow uses standard Ubuntu x64 and Windows x64 runners. It cancels superseded PR runs and caches the pinned Godot editor and selected official templates. Download the exports and `SHA256SUMS` from **world-v0.1.0-exports**. **world-v0.1.0-verification** contains fixture logs and screenshots of the browser village, avatar and furnished cottage. **world-v0.1.0-windows-launch** captures the native launch once that job finishes. These workflow artifacts expire after 30 days.
+The public GitHub workflow uses standard Ubuntu x64 and Windows x64 runners. It cancels superseded PR runs and caches the pinned Godot editor and selected official templates. Download the exports and `SHA256SUMS` from **world-v0.1.0-exports**. **world-v0.1.0-verification** contains fixture logs. **world-v0.1.0-browser-screenshots** contains captures of the browser village, avatar and furnished cottage. **world-v0.1.0-windows-launch** captures the native launch once that job finishes. These workflow artifacts expire after 30 days.
 
 ## Vercel sample configuration
 

@@ -30,7 +30,19 @@ class SampleHandler(SimpleHTTPRequestHandler):
 
 
 def capture(page):
-    return Image.open(io.BytesIO(page.locator("canvas").screenshot())).convert("RGB")
+    # The export fills the viewport. A page screenshot avoids waiting for a WebGL
+    # canvas element to settle while the software renderer is resizing it.
+    return Image.open(io.BytesIO(page.screenshot(timeout=90000))).convert("RGB")
+
+
+def changed_frame(page, before, box, minimum):
+    reference = before.crop(box)
+    for _ in range(3):
+        current = capture(page)
+        delta = ImageChops.difference(reference, current.crop(box)).convert("L")
+        if sum(delta.histogram()[42:]) >= minimum:
+            return current
+    raise AssertionError("The rendered view did not respond to the sample input")
 
 
 def sample_request(url, has_auth, origin):
@@ -74,21 +86,17 @@ def main():
                 drawing = capture(page)
                 assert drawing.size == (1440, 900) and drawing.getcolors(maxcolors=512) is None
                 drawing.save(args.output / "thistlebrook-browser.png")
-                page.locator("canvas").focus()
+                page.evaluate("document.getElementById('canvas').focus()")
                 page.keyboard.press("v")
-                after = capture(page)
-                after.save(args.output / "avatar-browser.png")
                 # The spectator control switches its caption when the avatar enters.
-                footer = (1036, 828, 1131, 866)
-                assert ImageChops.difference(drawing.crop(footer), after.crop(footer)).getbbox(), "avatar input did not update controls"
+                after = changed_frame(page, drawing, (1036, 828, 1131, 866), 35)
+                after.save(args.output / "avatar-browser.png")
                 page.keyboard.press("v")
                 page.mouse.click(147, 528)  # Fern's Cottage in the fixed-size capture viewport.
                 page.mouse.click(1130, 731)  # Visit interior in the selected house's inspector.
-                interior = capture(page)
-                interior.save(args.output / "cottage-browser.png")
                 area = (420, 220, 1000, 710)
-                delta = ImageChops.difference(drawing.crop(area), interior.crop(area)).convert("L")
-                assert sum(delta.histogram()[42:]) > delta.width * delta.height * 0.30, "the cottage did not open"
+                interior = changed_frame(page, drawing, area, int(580 * 490 * 0.30))
+                interior.save(args.output / "cottage-browser.png")
                 assert not errors, errors
                 assert all(sample_request(url, has_auth, origin) for url, has_auth in requests), requests
                 assert any(url == origin + "/index.wasm" for url, _ in requests)

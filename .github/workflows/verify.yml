@@ -68,11 +68,9 @@ jobs:
           file build/native/DigitalFamiliarWorld.* | tee build/verification/binary-formats.txt
           build/native/DigitalFamiliarWorld.x86_64 --headless --quit-after 15 --log-file "$PWD/build/verification/linux-launch.txt"
           ! grep -E 'SCRIPT ERROR|Failed to load' build/verification/linux-launch.txt
-      - name: Verify the browser sample with the Vercel headers
+      - name: Export the browser sample and checksums
         run: |
           bash scripts/export-web.sh
-          python3 -m pip install playwright==1.62.0 Pillow==13.0.0
-          python3 tests/web.py --chromium "$(command -v google-chrome)" --output build/verification/screenshots
           version=$(cat VERSION)
           (cd build/web && zip -qr "../distribution/DigitalFamiliarWorld-$version-web.zip" .)
           (cd build/distribution && sha256sum ./*.tar.gz ./*.zip > SHA256SUMS)
@@ -86,6 +84,32 @@ jobs:
         with:
           name: world-v0.1.0-verification
           path: build/verification
+          if-no-files-found: error
+          retention-days: 30
+
+  browser:
+    needs: verify
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: world-v0.1.0-exports
+          path: build/distribution
+      - name: Verify the packaged browser sample with the Vercel headers
+        run: |
+          version=$(cat VERSION)
+          unzip -q "build/distribution/DigitalFamiliarWorld-$version-web.zip" -d build/web
+          python3 -m pip install playwright==1.62.0 Pillow==13.0.0
+          python3 -m playwright install chromium --only-shell
+          python3 tests/web.py --output build/screenshots
+      - uses: actions/upload-artifact@v4
+        with:
+          name: world-v0.1.0-browser-screenshots
+          path: build/screenshots
           if-no-files-found: error
           retention-days: 30
 
